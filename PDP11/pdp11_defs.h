@@ -652,6 +652,8 @@ typedef t_uint64 t_int_reqs;                            /* large enough bitwise 
 #define INT_V_DHTX      29
 #define INT_V_RHD       30
 #define INT_V_RR        31
+#define INT_V_IMPRX     32
+#define INT_V_IMPTX     33
 
 #define INT_V_PIR4      0                               /* BR4 */
 #define INT_V_TTI       1
@@ -749,6 +751,8 @@ typedef t_uint64 t_int_reqs;                            /* large enough bitwise 
 #define INT_DHRX        (VEC_INT_BIT << INT_V_DHRX)
 #define INT_DHTX        (VEC_INT_BIT << INT_V_DHTX)
 #define INT_RHD         (VEC_INT_BIT << INT_V_RHD)
+#define INT_IMPRX       (VEC_INT_BIT << INT_V_IMPRX)
+#define INT_IMPTX       (VEC_INT_BIT << INT_V_IMPTX)
 
 #define INT_INTERNAL7   (INT_PIR7)
 #define INT_INTERNAL6   (INT_PIR6 | INT_CLK)
@@ -798,6 +802,8 @@ typedef t_uint64 t_int_reqs;                            /* large enough bitwise 
 #define IPL_NG          5
 #define IPL_DHRX        5
 #define IPL_DHTX        5
+#define IPL_IMPRX       5
+#define IPL_IMPTX       5
 #define IPL_PTR         4
 #define IPL_PTP         4
 #define IPL_TTI         4

@@ -132,6 +132,7 @@ extern DEVICE daz_dev;
 extern DEVICE tv_dev;
 #endif
 extern DEVICE mb_dev;
+extern DEVICE imp_dev;
 extern REG cpu_reg[];
 extern int32 saved_PC;
 #ifdef USE_PIPANEL
@@ -227,6 +228,7 @@ DEVICE *sim_devices[] = {
     &tv_dev,
 #endif
     &mb_dev,
+    &imp_dev,
 #ifdef USE_PIPANEL
     &pipanel_dev,
 #endif
