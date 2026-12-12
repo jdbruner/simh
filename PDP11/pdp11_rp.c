@@ -551,7 +551,7 @@ static uint16 rper2[RP_NUMDR] = { 0 };                         /* error status 2
 static uint16 rper3[RP_NUMDR] = { 0 };                         /* error status 3 */
 static uint16 rpec1[RP_NUMDR] = { 0 };                         /* ECC correction 1 */
 static uint16 rpec2[RP_NUMDR] = { 0 };                         /* ECC correction 2 */
-static uint16 rpxbc[RP_NUMDR] = { 0 };                         /* Byte Count Copy */
+static int32 rpxbc[RP_NUMDR] = { 0 };                          /* Byte Count Copy */
 static int32 rp_stopioe = 1;                                   /* stop on error */
 static int32 rp_swait = 26;                                    /* seek time */
 static int32 rp_rwait = 10;                                    /* rotate time */
@@ -1119,7 +1119,7 @@ if (!uptr->io_complete) { /* Top End (I/O Initiation) Processing */
         case FNC_WCHK:                                  /* write check */
         case FNC_READ:                                  /* read */
         case FNC_READH:                                 /* read headers */
-            mbc = rpxbc[drv] = (uint16)mba_get_bc (dibp->ba);/* get byte count */
+            mbc = rpxbc[drv] = mba_get_bc (dibp->ba);   /* get byte count */
             wc = (mbc + 1) >> 1;                        /* convert to words */
             if ((da + wc) > uptr->capac) {              /* disk overrun? */
                 rp_set_er (ER1_AOE, drv);               /* set err */
