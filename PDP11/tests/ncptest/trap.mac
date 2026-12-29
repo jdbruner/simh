@@ -1,0 +1,68 @@
+	.SBTTL	Low memory trap vectors and default (unknown) trap handler
+	.ASECT
+. = 0
+
+	.MACRO	UNKTRH,HIGH3
+	.WORD	UNKT'HIGH3
+	.ENDM
+
+	.REPT	200
+	UNKTRH	\<./100>
+	.WORD	BR7!<<./4>&17>
+	.ENDR
+
+	.PSECT	CODE
+	.MACRO	UNKTRP,NUM
+	MOV	@#PS,-(SP)
+	BIC	#^C PS.CC,(SP)
+	BIS	#<NUM * 20>,(SP)
+	BR	UNKTRP
+	.ENDM
+
+	.IRP	HIGH3,<0,1,2,3,4,5,6,7>
+UNKT'HIGH3:	UNKTRP	HIGH3
+	.ENDR
+
+; On entry, the stack looks like this:
+;
+;	saved PS
+;	saved PC
+; SP ->	trap_number			;vector / 4
+;
+UNKTRP:	MFPD	SP			;save all registers
+	MOV	R5,-(SP)
+	MOV	R4,-(SP)
+	MOV	R3,-(SP)
+	MOV	R2,-(SP)
+	MOV	R1,-(SP)
+	MOV	R0,-(SP)
+
+	MOV	SP,R1
+	ADD	#16,R1			;address of trap number on stack
+	MOV	(R1)+,R2		;trap number
+	ASH	#2,R2			;  multiplied by 4 (trap vector address)
+	MOV	(R1)+,R3		;trap saved PC
+	MOV	(R1)+,R4		;trap saved PS
+	CALLC	$PRINTF,<#TRPFMT,R2,R3,R4>
+
+	HALT				;manual intervention
+
+	MOV	22(SP),R0		;trap saved PS
+	BIC	#^C PS.CM,R0		;extract previous mode bits
+	BIC	#PS.CM,@#PS		;clear previous mode bits in current PS
+	BIS	R0,@#PS			;  and set them from the trap saved PS
+
+	MOV	(SP)+,R0		;restore all registers
+	MOV	(SP)+,R1
+	MOV	(SP)+,R2
+	MOV	(SP)+,R3
+	MOV	(SP)+,R4
+	MOV	(SP)+,R5
+	MTPD	SP			;restore previous mode SP
+	TST	(SP)+			;discard trap number
+	RTI
+
+	.PSECT	DATA
+TRPFMT:	.ASCIZ	"Unexpected trap %03o: %06o %06o\n"
+	.EVEN
+	.PSECT	CODE

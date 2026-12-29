@@ -1,0 +1,42 @@
+	.SBTTL	Test code
+	.PSECT	CODE
+
+C.SP = ' 
+
+START:	MOV	#160000,SP			;SP = top of memory
+	JSR	PC,KW$INI			;initialize line clock
+	BIC	#PS.PRI,@#PS			;SPL0
+
+	CALLC	$IMPIN				;initialize IMP interface
+
+	CALLC	$IMPWR,<#NOPMSG,#2,#2>		;send 3 NOP messages
+	CALLC	$IMPWR,<#NOPMSG,#2,#2>
+	CALLC	$IMPWR,<#NOPMSG,#2,#2>
+	CALLC	$IMPWR,<#DISMSG,#2,#2>		;send discard message to my IMP
+
+	MOV	#BUFFER,R4
+	MOV	#BUFLEN,R3
+
+2$:	CALLC	$IMPRD,<R4,R3,#60.>		;receive response from IMP
+	MOV	R0,R2				;if none, retry
+	BLE	2$
+	CALLC	$PRINTF,<#RDMSG,R2>		;print number of words read
+	CALLC	$IMPPL,<R4>			;print message leader
+	CALLC	IMPPRB,<R4,R2>			;print message buffer
+	BR	2$				;wait for another received message
+
+
+	.PSECT	DATA
+RDMSG:	.ASCIZ	"\nread %d. words\n"
+	.EVEN
+
+MYIMP	= 2
+MYHOST	= 1
+
+NOPMSG:	IMPLDR	TYPE=T.NOP
+DISMSG:	IMPLDR	IMP=MYIMP,HOST=FH.DSC,FLAGS=<I>
+
+BUFLEN = 200
+BUFFER:	.BLKW	BUFLEN
+
+	.END	START

@@ -814,12 +814,6 @@ IMPNULL imp_null_data = {
  * The IMP executes as a separate process (typically in an H316 simulator).
  * IMP-to-Host and Host-to-IMP messages are transported in UDP packets.
  *
- * TODO: This needs to be reconsidered. UDP packets may arrive out of
- * order, multiple times, or not at all, and the code here (and in the
- * H316 IMP simulation) does not handle those conditions. This may work
- * for localhost/loopback connections, but it won't be reliable when
- * the IMP and client are not on the same host.
- *
  * The UDP payload comprises a flags byte followed by the data bytes.
  * The flags byte conveys two bits of status that are communicated by
  * signal lines in a real LH-DH/11 interface:

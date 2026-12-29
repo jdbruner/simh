@@ -1,0 +1,41 @@
+	.TITLE	NCPTEST - NCP test code
+	.IDENT	/Y00.01/
+	.SBTTL	Common symbol and program section definitions
+
+;+
+; There are two named program sections: CODE and DATA. CODE starts at
+; offset 1000 to reserve space for the trap vectors.
+;-
+	.PSECT	CODE
+.=.+1000
+
+	.PSECT	DATA
+
+PS     = 177776				;address of processor status word
+PS.CC  = 000017				;condition codes
+PS.C   = 000001				;  carry
+PS.Z   = 000002				;  zero
+PS.V   = 000004				;  overflow
+PS.N   = 000010				;  negative
+PS.T   = 000020				;  trace trap enable
+PS.PRI = 000340				;processor priority level (see below)
+PS.REG = 004000
+PS.PM  = 030000				;previous mode
+PS.PMK = 000000				;  kernel
+PS.PMS = 010000				;  supervisor
+PS.PMU = 030000				;  user
+PS.CM   =140000				;current mode
+PS.CMK = 000000				;  kernel
+PS.CMS = 040000				;  supervisor
+PS.CMU = 140000				;  user
+
+; processor priority levels (bus request levels)
+BR0 = 0
+BR1 = 40
+BR2 = 100
+BR3 = 140
+BR4 = 200
+BR5 = 240
+BR6 = 300
+BR7 = 340
+

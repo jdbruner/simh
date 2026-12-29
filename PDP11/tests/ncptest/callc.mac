@@ -1,0 +1,135 @@
+	.SBTTL	Unix C-style function calling and linkage
+;+
+; These functions and convenience macros implement the C-style
+; function linkage used on PDP-11 UNIX. (This is not the same as
+; the function linkage used with the DEC compiler.)
+;
+; Arguments are pushed on the stack in reverse order (so that the called function
+; sees them at increasing addresses). The caller is responsible for cleaning up
+; the arguments on the stack after the called function returns.
+;
+; The function result is returned in R0 (and R1 in the case of long integers).
+; The caller can assume that the values of R2, R3, and R4 will be preserved.
+; R5 is the frame pointer, used for stack linkage. Within the called function,
+; the stack looks like this:
+;
+; high addr:	argN
+; 		...
+;		arg1
+;		arg0
+;		return address
+;	R5 ->	saved R5
+;		saved R4
+;		saved R3
+;		saved R2
+;		localN
+;		...
+;		local1
+;	SP ->	local0
+;
+; If there are no local variables on the stack, SP points to the saved R2.
+; Some very simple functions do not push/pop a new stack frame (but they do
+; preserve R2, R3, and R4).
+;
+; The condition codes are not saved nor in a meaningful state when the
+; called function returns.
+;
+; For ease of implementation, the called function can use the convenience macros
+; CSV and CRET to save state upon entry (i.e., create the stack frame) and
+; restore it upon exit. The same result can be achieved by using the global
+; code at $CSV and $CRET directly:
+;
+;	CALLEE:	JSR	R0,$CSV		;note JSR R0, not JSR PC
+;		...
+;		JMP	$CRET		;note JMP, not RTS
+;
+; The CALLC macro provides a convenient way to call functions:
+;
+;	CALLER:	CALLC	CALLEE,<ARG0,ARG1...ARGN>
+;
+; where each ARGn is an address expression for a word, e.g., #1, R0, FOO(R1), etc.
+; CALLC pushes the arguments on the stack, calls the function, and cleans
+; up the stack after it returns. The function result will be in R0 (and, if
+; applicable, R1).
+;-
+
+	.MACRO	CSV
+	JSR	R0,$CSV			;push R0, put return address in R0
+	.ENDM
+
+	.PSECT	CODE
+$CSV::	MOV	R5,(SP)			;save old frame pointer
+	MOV	SP,R5			;new frame pointer
+	MOV	R4,-(SP)		;save R2..R4
+	MOV	R3,-(SP)
+	MOV	R2,-(SP)
+	JSR	PC,(R0)			;return to caller
+
+
+	.MACRO	CRET
+	JMP	$CRET			;jump to common return code
+	.ENDM
+
+$CRET::	MOV	R5,R2			;use R2 to restore R4..R2 from stack
+	MOV	-(R2),R4
+	MOV	-(R2),R3
+	MOV	-(R2),R2
+	MOV	R5,SP			;pop locals and saved regs
+	MOV	(SP)+,R5		;pop caller's frame pointer
+	RTS	PC			;return to caller
+
+	.MACRO	CALLC,FN,ARGS
+; determine the stack space needed and whether any argument uses R0
+$$$N = 0				;stack space in bytes
+$$$R0 = 0				;nonzero if an argument uses R0
+	.NARG	$$$A			;check argument count
+	.IF EQ	$$$A
+	.ERROR	$$$A			;CALLC needs at least one argument
+	.MEXIT
+	.ENDC
+	.IF NE	$$$A-1			;if ARGS exists
+	.IRP	ARG,<ARGS>		;foreach argument in ARGS:
+$$$N = $$$N + 2				;  reserve two more bytes of stack
+	.NTYPE	$$$,ARG			;  addressing mode of arg
+	.IF EQ	$$$&7			;  check if it uses R0
+$$$R0 = 1				;    set flag if it does
+	.ENDC
+	.ENDR
+	.ENDC
+
+; push the arguments, call the function, and cleanup the stack
+	.IF EQ	$$$N			;if there are non arguments
+	JSR	PC,FN			;simply call the function
+	.MEXIT
+	.ENDC
+
+	.IF EQ	$$$N-2			;if there is only one argument
+	MOV	ARGS,-(SP)		;  push it
+	JSR	PC,FN			;  call the function
+	TST	(SP)+			;  reset stack
+	.MEXIT
+	.ENDC
+
+; if R0 isn't used in the arguments, use it for the push
+; (because the called function doesn't preserve R0)
+	SUB	#$$$N,SP		;reserve the stack space
+	.IF EQ	$$$R0			;check whether any arg uses R0
+	MOV	SP,R0			;  if not, use R0 to push k
+	.IRP	ARG,<ARGS>
+	MOV	ARG,(R0)+
+	.ENDR
+	.IFF
+$$$I = 0
+	.IRP	ARG,<ARGS>
+	.IF EQ	$$$I
+	MOV	ARG,(SP)
+	.IFF
+	MOV	ARG,$$$I(SP)
+	.ENDC
+$$$I = $$$I + 2
+	.ENDR
+	.ENDC
+	JSR	PC,FN
+	ADD	#$$$N,SP
+	.ENDM
+

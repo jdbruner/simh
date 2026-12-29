@@ -1,0 +1,30 @@
+	.SBTTL	CLOCK - 32-bit tick count
+
+;+
+; This maintains a 32-bit tick count, incremented every 1/60th second.
+; Call KWINI to initialize it.
+;-
+
+KW11	= 177546			;KW-11L device register address
+KW11VC	= 100				;KW-11L interrupt vector
+
+K.IE	= 100				;interrupt enable
+K.MON	= 200				;monitor bit
+
+	.ASECT
+. = KW11VC
+	.WORD	KW$INT			;interrupt handler
+	.WORD	BR6			;KW11-L interrupts at priority 6
+
+	.PSECT	CODE
+KW$INI:	MOV	#K.IE,@#KW11
+	RTS	PC
+
+KW$INT:	INC	TICKS+2			;increment low word of tick count
+	BCC	1$			;if carry -
+	INC	TICKS			;  increment high word of tick count
+1$:	BIC	#K.MON,@#KW11		;clear monitor bit
+	RTI
+
+	.PSECT	DATA
+TICKS:	.WORD	0,0			;tick count

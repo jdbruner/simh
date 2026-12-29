@@ -1,0 +1,244 @@
+	.SBTTL	LH-DH/11 IMP Interface
+
+;+
+; This is a simple driver for the ACC LH-DH/11 IMP interface.
+; Each request includes a "done" routine that is invoked when
+; the operation completes.
+;-
+
+; Device registers
+IMPADR = 167600
+IMPVEC = 270
+
+; Input CSR
+I$ICSR	= 0
+I.GO	= 000001			;go transfer
+I.RST	= 000002			;reset interface
+I.HRC	= 000004			;host ready relay control
+I.SE	= 000010			;store enable
+I.UBA	= 000060			;UNIBUS upper address bits
+I.IE	= 000100			;interrupt enable
+I.RDY	= 000200			;device ready
+I.IBF	= 000400			;input buffer full
+I.MRE	= 001000			;master error
+I.INR	= 002000			;IMP not ready
+I.HR	= 004000			;host ready
+I.EOM	= 020000			;end of message
+I.NXM	= 040000			;non-existent memory
+I.ERR	= 100000			;error present
+
+; Input data buffer
+I$IDB	= 2
+
+; Input bus address (low 16 bits)
+I$IBA	= 4
+
+; Input word count
+I$IWC	= 6
+
+; Output CSR
+I$OCSR	= 10
+;I.GO	= 000001			;go transfer
+;I.RST	= 000002			;reset interface
+I.ELB	= 000004			;send EOM indication to IMP
+I.BB	= 000010			;bus back (loopback)
+;I.UBA	= 000060			;UNIBUS upper address bits
+;I.IE	= 000100			;interrupt enable
+;I.RDY	= 000200			;device ready
+I.OBE	= 000400			;output buffer empty
+;I.MRE	= 001000			;master error
+I.WCZ	= 020000			;output word count 0
+;I.NXM	= 040000			;non-existent memory
+;I.ERR	= 100000			;error present
+
+; Output data buffer
+I$ODB	= 12
+
+; Output bus address (low 16 bits)
+I$OBA	= 14
+
+; Output word count
+I$OWC	= 16
+
+;+
+; interrupt handlers
+;
+; For now, these do nothing (except the hardware acknowledges the interrupt)
+; This allows the use of WAIT in spin loops to reduce simh overhead
+;-
+	.ASECT
+. = IMPVEC
+	.WORD	IMPRIN,BR5
+	.WORD	IMPWIN,BR5
+	.PSECT
+IMPRIN:	RTI
+IMPWIN:	RTI
+
+;+
+; $IMPIN - Initialize IMP interface
+;	Uses R0 and R1, no meaningful return value
+;-
+$IMPIN:	MOV	#IMPADR,R1
+	MOV	#I.RST,R0
+	MOV	R0,(R1)
+	MOV	R0,10(R1)
+	BIS	#I.HRC!I.SE,(R1)
+	RTS	PC
+
+;+
+; IMPPRB - internal utility routine to print memory buffer
+;	CALLC	IMPDBG,<BUF,LEN>
+;		BUF - address of buffer (must be even)
+;		LEN - length in words
+;-
+
+; offsets from R5
+A$BUF = 4				;address of buffer
+A$LEN = A$BUF+2				;length of buffer in words
+
+	.PSECT	DATA
+IMPMSG:	.ASCIZ	"%06o: %06o\n"
+	.EVEN
+	.PSECT	CODE
+
+IMPPRB:	CSV
+	MOV	A$BUF(R5),R3		;address
+	MOV	A$LEN(R5),R2		;count
+1$:	CALLC	$PRINTF,<#IMPMSG,R3,(R3)+>
+	SOB	R2,1$
+	CRET
+
+
+;+
+; $IMPRD - Read a message from the IMP
+;	CALLC	$IMPRD,<BUF,LEN,TIMEO>
+;		LEN - length in words
+;		TIMO - timeout in ticks
+;
+;	Returns 0 for success, -1 for error
+;-
+
+; offsets from R5
+A$BUF = 4				;address of buffer
+A$LEN = A$BUF+2				;length of buffer in words
+A$TIMO = A$LEN+2			;timeout in ticks
+
+	.PSECT	DATA
+IMPRTO:	.ASCIZ	"IMP read timeout\n"
+IMPRER:	.ASCIZ	"IMP read error\n"
+IMPRRG:	.ASCIZ	"ICSR = %06o, IBA = %06o, IWC = %06o\n"
+	.EVEN
+
+	.PSECT	CODE
+$IMPRD:	CSV
+	MOV	#IMPADR+I$ICSR,R4	;R4 = address of ICSR
+	MOV	R4,R3
+	ADD	#4,R3			;R3 = address of IBA
+	MOV	A$BUF(R5),(R3)
+	MOV	R3,R2
+	TST	(R2)+			;R2 = address of IWC
+	MOV	A$LEN(R5),R0
+	NEG	R0
+	MOV	R0,(R2)
+	MOV	TICKS+2,R1
+	ADD	A$TIMO(R5),R1		;R1 = ending tick count (mod 65536.)
+	BIS	#I.GO!I.SE!I.IE,(R4)
+
+; wait until done
+1$:	WAIT
+	BIT	#I.RDY,(R4)		;wait for device ready
+	BNE	2$
+	MOV	R1,R0			;see if we've timed out
+	SUB	TICKS+2,R0
+	BGT	1$
+
+; timeout
+;	CALLC	$PRINTF,<#IMPRTO>	;print timeout message
+	BR	10$
+
+; check for errors
+2$:	BIT	#I.ERR,(R4)		;check for error
+	BEQ	10$
+	CALLC	$PRINTF,<#IMPWER>
+
+; print current device registers and output buffer
+5$:	CALLC	$PRINTF,<#IMPRRG,(R4),(R3),(R2)>
+	CALLC	IMPPRB,<A$BUF(R5),A$LEN(R5)>
+	MOV	#-1,R0			;return -1 to caller
+	CRET
+
+; return buffer size to caller
+10$:	MOV	A$LEN(R5),R0		;original buffer size in words
+	ADD	(R2),R0			;  minus remaining amount
+	CRET
+
+
+;+
+; $IMPWR - Write a message to the IMP
+;	CALLC	$IMPWR,<BUF,LEN,TIMEO>
+;		BUF - address of buffer
+;		LEN - length in words
+;		TIMO - timeout in ticks
+;
+;	Returns 0 for success, -1 for error
+;-
+
+; offsets from R5
+A$BUF = 4				;address of buffer
+A$LEN = A$BUF+2				;length of buffer in words
+A$TIMO = A$LEN+2			;timeout in ticks
+
+	.PSECT	DATA
+IMPWTO:	.ASCIZ	"IMP write timeout\n"
+IMPWER:	.ASCIZ	"IMP write error\n"
+IMPWRG:	.ASCIZ	"OCSR = %06o, OBA = %06o, OWC = %06o\n"
+	.EVEN
+
+	.PSECT	CODE
+$IMPWR:	CSV
+	BIS	#I.HRC!I.SE,@#IMPADR	;initialize
+	MOV	#IMPADR+I$OCSR,R4
+	MOV	R4,R1
+	CLR	(R1)+			;reset OCSR
+	TST	(R1)+			;skip ODB
+	MOV	A$BUF(R5),R3		;R3 = buffer address
+	MOV	A$LEN(R5),R2		;R2 = buffer length in words
+	MOV	R3,(R1)+		;OBA = buffer address
+	MOV	R2,R0
+	NEG	R0
+	MOV	R0,(R1)			;OWC = -LEN
+	MOV	TICKS+2,R1
+	ADD	A$TIMO(R5),R1		;R1 = ending tick count (mod 65536.)
+	BIS	#I.GO!I.ELB!I.IE,(R4)	;start transfer
+
+; wait until done
+1$:	WAIT
+	BIT	#I.RDY,(R4)		;wait for device ready
+	BNE	2$
+	MOV	R1,R0			;see if we've timed out
+	SUB	TICKS+2,R0
+	BGT	1$
+
+; timeout
+	CALLC	$PRINTF,<#IMPWTO>	;print timeout message
+	BR	5$
+
+; check for errors
+2$:	BIT	#I.ERR,(R4)		;check for error
+	BNE	3$
+	BIT	#I.WCZ,(R4)		;ensure word count is zero
+	BEQ	3$
+	TST	IMPADR+I$OWC
+	BEQ	10$
+3$:	CALLC	$PRINTF,<#IMPWER>
+	BR	5$
+
+; print current device registers and output buffer
+5$:	CALLC	$PRINTF,<#IMPWRG,(R4),4(R4),6(R4)>
+	CALLC	IMPPRB,<R3,R2>
+	MOV	#-1,R0			;return -1 to caller
+	CRET
+
+; return to caller
+10$:	CLR	R0			;return 0 to caller
+	CRET

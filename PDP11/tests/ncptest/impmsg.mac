@@ -1,0 +1,127 @@
+	.SBTTL	IMP leader and message formats
+
+; Host to IMP / IMP to Host Leader
+; byte 0 - flags and message type
+M$FLAGS	= 0
+M.PRI	= 200				;priority
+M.4IMP	= 100				;for IMP (fake host)
+M.TRC	= 040				;trace
+M.OCT	= 020				;octal (for Host 252 only)
+M.TYPE	= 017				;message type
+
+; byte 1 - destination/source host,IMP
+M$HOST	= 1
+M.HOST	= 300				;host bitmask
+M.IMP	= 077				;IMP bitmask
+
+FH.TTY	= 0				;fake host - to/from IMP teletype
+FH.DBG	= 1				;fake host - debug
+FH.PRM	= 2				;fake host - param-change / trace
+FH.DSC	= 3				;fake host - discard / statistics
+
+; byte 2 - message ID (high 8)
+M$MSGID	= 2
+
+; byte 3 - message ID (low 4, subtype)
+M$SUBT	= 3
+M.SUBT	= 017				;subtype bitmask
+
+; message types and subtypes
+T.REG	= 0				;regular message
+T.ERRN	= 1				;error in leader
+T.DOWN	= 2				;IMP/host going down
+T.UNCTL	= 3				;uncontrolled
+T.NOP	= 4				;NOP
+T.RFNM	= 5				;ready for next message
+T.DSTAT	= 6				;dead host status
+T.DEAD	= 7				;destination host or IMP dead
+T.ERRID	= 8.				;error in data
+T.INCT	= 9.				;incomplete transmission
+T.RSET	= 10.				;interface reset
+T.TRAGN	= 11.				;refused, try again
+T.WNOTF	= 12.				;refused, will notify
+T.TRYNG	= 13.				;refused, still trying
+T.RDY	= 14.				;ready
+
+;+
+;	IMPLDR - macro to create host-to-IMP leader
+;-
+	.MACRO	IMPLDR,TYPE=T.REG,HOST=0,IMP=0,ID=0,SUBTYP=0,FLAGS=<>
+$$$FLG = 0
+	.IRP	$F,<FLAGS>
+	.IF IDN	$F,<P>
+	$$$FLG = $$$FLG!M.PRI
+	.ENDC
+	.IF IDN	$F,<I>
+	$$$FLG = $$$FLG!M.4IMP
+	.ENDC
+	.IF IDN	$F,<T>
+	$$$FLG = $$$FLG!M.TRC
+	.ENDC
+	.IF IDN $F,<O>
+	$$$FLG = $$$FLG!M.OCT
+	.ENDC
+	.ENDR
+
+	.BYTE	<HOST*100>!IMP
+	.BYTE	$$$FLG!TYPE
+	.WORD	<ID*20>!SUBTYP
+	.ENDM
+	
+	.PSECT	DATA
+LDRFMT:	.ASCIZ	"FLAGS=<%s>,TYPE=%d.,HOST=%d,IMP=%d.,ID=%04o,SUBTYPE=%d\n"
+	.EVEN
+
+	.PSECT	CODE
+A$BUF = 4
+
+L$FBUF = -10
+
+$IMPPL:	CSV
+	MOV	A$BUF(R5),R4		;address of leader
+	MOV	(R4)+,R3		;R3 = first word of leader
+	MOV	(R4),R4			;R4 = second word of leader
+	MOV	SP,R2
+	BIT	#10000,R3		;OCTAL
+	BEQ	1$
+	MOV	#"O,,-(SP)
+1$:	BIT	#20000,R3		;TRACE
+	BEQ	2$
+	MOV	#"T,,-(SP)
+2$:	BIT	#40000,R3		;FOR IMP
+	BEQ	3$
+	MOV	#"I,,-(SP)
+3$:	TST	R3			;PRIORITY
+	BPL	4$
+	MOV	#"P,,-(SP)
+4$:	CLRB	-(R2)			;null-terminate string
+	MOV	SP,R2			;R2 = flags string
+
+	MOV	R4,R0			;subtype
+	BIC	#^C M.SUBT,R0
+	MOV	R0,-(SP)
+
+	MOV	R4,R0			;ID
+	ASH	#-4,R0
+	MOV	R0,-(SP)
+	
+	MOV	R3,R0			;IMP
+	BIC	#^C M.IMP,R0
+	MOV	R0,-(SP)
+
+	MOV	R3,R0			;host
+	BIC	#^C M.HOST,R0
+	ASH	#-6,R0
+	MOV	R0,-(SP)
+
+	MOV	R3,R0			;type
+	ASH	#-10,R0
+	BIC	#^C M.TYPE,R0
+	MOV	R0,-(SP)
+
+	MOV	R2,-(SP)
+
+	MOV	#LDRFMT,-(SP)
+	JSR	PC,$PRINTF
+
+	CRET
