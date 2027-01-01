@@ -155,6 +155,8 @@ uint16      imp_get_status(UNIT *uptr);
 t_bool      imp_receive(UNIT *uptr, uint16 *word, t_bool *is_last);
 t_bool      imp_send(UNIT *uptr, uint16 word, t_bool is_last);
 int32       imp_poll_interval(UNIT *uptr);
+void        imp_update_csrs(UNIT *uptr);
+void        imp_poll_ready(UNIT *uptr);
 
 #define IMP_DRV up7     /* current IMP back end driver */
 
@@ -373,6 +375,10 @@ imp_rd(int32 *data, int32 addr, int32 access)
 
     switch (addr & 016) {
     case 000:     /* Input CSR */
+        if (imp_icsr & CSR_INR) {
+            imp_poll_ready(uptr);
+            imp_update_csrs(uptr);
+        }
         *data = imp_icsr;
         *data &= ~(CSR_RST|CSR_GO);     /* ensure these bits always read as 0 */
         break;
@@ -563,6 +569,7 @@ struct imp_driver {
     t_bool (*receive)(UNIT *uptr, uint16 *word, t_bool *is_last);
     t_bool (*transmit)(UNIT *uptr, uint16 word, t_bool is_last);
     int32 (*poll_interval)(UNIT *uptr);
+    void (*poll)(UNIT *uptr);
     uint16 status;
 };
 
@@ -608,6 +615,19 @@ imp_update_csrs(UNIT *uptr)
                    imp_status, imp_status, 1);
 }
 
+/*
+ * imp_poll_ready - let the back end poll for a change of the IMP ready line
+ *                  (called while the host waits for the IMP, non-DMA only)
+ */
+void
+imp_poll_ready(UNIT *uptr)
+{
+    IMPDRV *imp = (IMPDRV *)uptr->IMP_DRV;
+
+    if (imp->poll)
+        imp->poll(uptr);
+}
+
 /*
  * imp_reset_send - reset the transmit side of the IMP interface
  */
@@ -804,7 +824,7 @@ IMPNULL imp_null_data = {
         NULL, NULL,
         NULL, NULL,
         imp_null_receive, imp_null_send,
-        imp_null_poll_interval,
+        imp_null_poll_interval, NULL,
     }
 };
 
@@ -862,6 +882,18 @@ imp_udp_reset_receive(UNIT *uptr)
     imp_udp->ipos = 0;
 }
 
+/*
+ * The ACC LH-DH/11 (like the Illinois interface) swaps the bytes of each
+ * 16-bit word as it passes between the PDP-11 and the IMP side, unless
+ * told not to.  The NOSC driver writes its host-host leader in PDP-11
+ * byte order and relies on that: the zone 2 leader word 0xB100 (type 0,
+ * host 177) must reach the IMP as 0x00B1.
+ */
+static uint16 imp_swab(uint16 w)
+{
+    return (uint16) ((w >> 8) | (w << 8));
+}
+
 t_bool
 imp_udp_receive(UNIT *uptr, uint16 *word, t_bool *is_last)
 {
@@ -894,14 +926,17 @@ imp_udp_receive(UNIT *uptr, uint16 *word, t_bool *is_last)
             imp->status |= IMPIR;
         else
             imp->status &= ~IMPIR;
-        if (flags & PFLG_FINAL) {
-            /* PFLG_FINAL indicates this is a complete message */
-            imp_udp->ipos = 1;
-            imp_udp->ilen = count;
-        }
+        /*
+         * A message may arrive as several datagrams (the H316 IMP sends the
+         * words in host-interface buffers); only the last one has PFLG_FINAL.
+         * Take the words of every datagram; PFLG_FINAL marks the end of the
+         * message (is_last, below).
+         */
+        imp_udp->ipos = 1;
+        imp_udp->ilen = count;
     }
 
-    *word = imp_udp->rbuffer[imp_udp->ipos++];
+    *word = imp_swab(imp_udp->rbuffer[imp_udp->ipos++]);
     if (imp_udp->ipos == imp_udp->ilen) {
         *is_last = imp_udp->rbuffer[0] & PFLG_FINAL;
         imp->status &= ~IMPIBF;
@@ -923,7 +958,7 @@ imp_udp_send(UNIT *uptr, uint16 word, t_bool is_last)
         if (imp_udp->opos == 0)
             imp_udp->sbuffer[imp_udp->opos++] =
               PFLG_FINAL | ((imp->status & IMPHR) ? PFLG_READY : 0);
-        imp_udp->sbuffer[imp_udp->opos++] = word;
+        imp_udp->sbuffer[imp_udp->opos++] = imp_swab(word);
         if (imp->status & IMPBB) {
             /* bus back - loopback to receive buffer */
             imp_udp->rbuffer[0] = imp_udp->sbuffer[0] & ~(PFLG_FINAL|PFLG_READY);
@@ -987,12 +1022,49 @@ imp_udp_detach(UNIT *uptr)
     return SCPE_OK;
 }
 
+
+/*
+ * imp_udp_poll - update the IMP ready state from pending UDP datagrams
+ *
+ * Called when the host polls the input CSR.  Flag-only datagrams carry
+ * the IMP's ready line state; a datagram with data is left buffered for
+ * the normal receive path (no word is consumed here).
+ */
+void
+imp_udp_poll(UNIT *uptr)
+{
+    DEVICE *dptr = find_dev_from_unit(uptr);
+    IMPDRV *imp = (IMPDRV *)uptr->IMP_DRV;
+    IMPUDP *imp_udp = (IMPUDP *)imp;
+
+    if (imp_udp->ilen > 0 && imp_udp->ipos < imp_udp->ilen)
+        return;                             /* data already buffered */
+    while (1) {
+        int32 count = udp_receive(dptr, imp_udp->link,
+                                  imp_udp->rbuffer, _countof(imp_udp->rbuffer));
+        uint16 flags;
+        if (count <= 0)
+            return;
+        flags = imp_udp->rbuffer[0];
+        if (flags & PFLG_READY)
+            imp->status |= IMPIR;
+        else
+            imp->status &= ~IMPIR;
+        if (count > 1) {
+            imp_udp->ipos = 1;
+            imp_udp->ilen = count;
+            return;
+        }
+        /* a flag-only datagram: look for more */
+    }
+}
+
 IMPUDP imp_udp_data = {
     {
         imp_udp_attach, imp_udp_detach,
         imp_udp_reset_send, imp_udp_reset_receive,
         imp_udp_receive, imp_udp_send,
-        imp_udp_poll_interval
+        imp_udp_poll_interval, imp_udp_poll
     }
 };
 

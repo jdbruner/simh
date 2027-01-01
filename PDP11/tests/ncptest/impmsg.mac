@@ -63,9 +63,10 @@ $$$FLG = 0
 	.ENDC
 	.ENDR
 
-	.BYTE	<HOST*100>!IMP
 	.BYTE	$$$FLG!TYPE
-	.WORD	<ID*20>!SUBTYP
+	.BYTE	<HOST*100>!IMP
+	.BYTE	ID/20
+	.BYTE	<<ID&17>*20>!SUBTYP
 	.ENDM
 	
 	.PSECT	DATA
@@ -82,40 +83,47 @@ $IMPPL:	CSV
 	MOV	(R4)+,R3		;R3 = first word of leader
 	MOV	(R4),R4			;R4 = second word of leader
 	MOV	SP,R2
-	BIT	#10000,R3		;OCTAL
+	BIT	#M.OCT,R3		;OCTAL
 	BEQ	1$
 	MOV	#"O,,-(SP)
-1$:	BIT	#20000,R3		;TRACE
+1$:	BIT	#M.TRC,R3		;TRACE
 	BEQ	2$
 	MOV	#"T,,-(SP)
-2$:	BIT	#40000,R3		;FOR IMP
+2$:	BIT	#M.4IMP,R3		;FOR IMP
 	BEQ	3$
 	MOV	#"I,,-(SP)
-3$:	TST	R3			;PRIORITY
-	BPL	4$
+3$:	BIT	#M.PRI,R3
+	BEQ	4$
 	MOV	#"P,,-(SP)
 4$:	CLRB	-(R2)			;null-terminate string
 	MOV	SP,R2			;R2 = flags string
 
 	MOV	R4,R0			;subtype
+	ASH	#-10,R0
 	BIC	#^C M.SUBT,R0
 	MOV	R0,-(SP)
 
 	MOV	R4,R0			;ID
-	ASH	#-4,R0
+	BIC	#177400,R0
+	ASH	#4,R0
+	MOV	R4,R1
+	ASH	#-10,R1
+	BIC	#^C 17,R1
+	BIS	R1,R0
 	MOV	R0,-(SP)
 	
 	MOV	R3,R0			;IMP
+	ASH	#-10,R0
 	BIC	#^C M.IMP,R0
 	MOV	R0,-(SP)
 
 	MOV	R3,R0			;host
+	ASH	#-10,R0
 	BIC	#^C M.HOST,R0
 	ASH	#-6,R0
 	MOV	R0,-(SP)
 
 	MOV	R3,R0			;type
-	ASH	#-10,R0
 	BIC	#^C M.TYPE,R0
 	MOV	R0,-(SP)
 
